@@ -22,6 +22,9 @@
 		public string? WorkPmName { get; set; }
 		public DateTime? WorkStartDate { get; set; }
 		public DateTime? WorkEndDate { get; set; }
+		public string? WorkAsset { get; set; }
+		public string? WorkComments { get; set; }
+		public string? WorkActivity { get; set; }
 		public bool? ConsentGiven { get; set; }
 		public DateTime? ConsentAt { get; set; }
 		public string? VisaType { get; set; }

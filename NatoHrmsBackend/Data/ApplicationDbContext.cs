@@ -40,6 +40,7 @@ namespace NatoHrmsBackend.Data
 		public DbSet<EmployeeCertificate> EmployeeCertificateResults { get; set; }
 		public DbSet<WorkStatusRow> WorkStatusRows { get; set; }
 		public DbSet<HiddenColumnRow> HiddenColumnRows { get; set; }
+		public DbSet<ActivityRow> ActivityRows { get; set; }
 
 		protected override void OnModelCreating(ModelBuilder modelBuilder)
 		{
@@ -74,6 +75,7 @@ namespace NatoHrmsBackend.Data
 			modelBuilder.Entity<EmployeeCertificate>().HasNoKey();
 			modelBuilder.Entity<WorkStatusRow>().HasNoKey();
 			modelBuilder.Entity<HiddenColumnRow>().HasNoKey();
+			modelBuilder.Entity<ActivityRow>().HasNoKey();
 
 
 

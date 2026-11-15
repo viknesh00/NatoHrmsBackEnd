@@ -11,6 +11,9 @@
 		public DateTime StartDate { get; set; }
 		public DateTime? EndDate { get; set; }
 		public string WorkStatus { get; set; }       // Active / Deactive
+		public string? Asset { get; set; }
+		public string? Comments { get; set; }
+		public string? Activity { get; set; }
 
 		public string FirstName { get; set; }
 		public string LastName { get; set; }

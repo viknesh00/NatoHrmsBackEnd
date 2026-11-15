@@ -85,6 +85,56 @@ namespace NatoHrmsBackend.Controllers
 			return Ok(pms);
 		}
 
+		// GET: api/WorkStatus/Activities   - values of the Activity master for the dropdown
+		[HttpGet("Activities")]
+		public async Task<IActionResult> Activities()
+		{
+			var rows = await _context.ActivityRows
+				.FromSqlRaw("EXEC GetActivities")
+				.AsNoTracking()
+				.ToListAsync();
+			return Ok(rows);
+		}
+
+		// POST: api/WorkStatus/Activity   body: { "name": "Onboarding" }   - adds a new value to the master (or returns the existing one)
+		[HttpPost("Activity")]
+		[Authorize(Roles = "Admin,Manager,TeamLead")]
+		public async Task<IActionResult> AddActivity([FromBody] ActivityRequest model)
+		{
+			var name = CleanActivity(model?.Name);
+			if (name == null)
+				return BadRequest(new { message = "Activity is required (maximum 100 characters)." });
+
+			var rows = await _context.ActivityRows
+				.FromSqlRaw("EXEC SaveActivity @p0, @p1", name, (object?)User.Identity?.Name ?? DBNull.Value)
+				.AsNoTracking()
+				.ToListAsync();
+
+			return Ok(rows.FirstOrDefault());
+		}
+
+		// POST: api/WorkStatus/Activity/Delete   body: { "name": "Onboarding" }   - takes the value out of the dropdown (soft delete).
+		// Work status records that already use it keep the text. Admin / Manager only.
+		[HttpPost("Activity/Delete")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> DeleteActivity([FromBody] ActivityRequest model)
+		{
+			var name = CleanActivity(model?.Name);
+			if (name == null)
+				return BadRequest(new { message = "Activity is required." });
+
+			await _context.Database.ExecuteSqlRawAsync("EXEC DeleteActivity @p0", name);
+			return Ok(new { message = "Activity removed from the list." });
+		}
+
+		// trims, collapses inner spaces, rejects empty / too long / control characters
+		private static string? CleanActivity(string? value)
+		{
+			var v = Regex.Replace(value ?? "", @"\s+", " ").Trim();
+			if (v.Length == 0 || v.Length > 100 || v.Any(char.IsControl) || v.Contains(';')) return null;
+			return v;
+		}
+
 		// POST: api/WorkStatus/Save   - Write permission creates, Edit permission modifies
 		[HttpPost("Save")]
 		public async Task<IActionResult> Save([FromBody] WorkStatusRequest model)
@@ -119,6 +169,28 @@ namespace NatoHrmsBackend.Controllers
 			var status = model.WorkStatus?.Trim();
 			if (status != "Active" && status != "Deactive") errors["workStatus"] = "Work Status must be Active or Deactive.";
 
+			var asset = model.Asset?.Trim();
+			if (!string.IsNullOrEmpty(asset) && (asset.Length > 200 || asset.Any(char.IsControl))) errors["asset"] = "Asset can have up to 200 characters.";
+
+			var comments = model.Comments?.Trim();
+			if (!string.IsNullOrEmpty(comments) && comments.Length > 1000) errors["comments"] = "Comments can have up to 1000 characters.";
+
+			// several activities are stored in one column, separated by "; " (case-insensitive duplicates removed)
+			string? activity = null;
+			var names = new List<string>();
+			foreach (var raw in model.Activities ?? new List<string>())
+			{
+				if (string.IsNullOrWhiteSpace(raw)) continue;
+				var clean = CleanActivity(raw);
+				if (clean == null) { errors["activity"] = "Each activity can have up to 100 characters and cannot contain ';'."; break; }
+				if (!names.Any(n => string.Equals(n, clean, StringComparison.OrdinalIgnoreCase))) names.Add(clean);
+			}
+			if (names.Count > 0)
+			{
+				activity = string.Join("; ", names);
+				if (activity.Length > 500) errors["activity"] = "Too many activities selected (maximum 500 characters in total).";
+			}
+
 			if (errors.Count > 0)
 				return BadRequest(new { message = errors.First().Value, errors });
 
@@ -133,7 +205,7 @@ namespace NatoHrmsBackend.Controllers
 			}
 
 			await _context.Database.ExecuteSqlRawAsync(
-				"EXEC SaveWorkStatus @WorkStatusId, @SubmissionId, @SALCode, @PMName, @PMEmail, @StartDate, @EndDate, @WorkStatus, @User",
+				"EXEC SaveWorkStatus @WorkStatusId, @SubmissionId, @SALCode, @PMName, @PMEmail, @StartDate, @EndDate, @WorkStatus, @Asset, @Comments, @Activity, @User",
 				new SqlParameter("@WorkStatusId", SqlDbType.Int) { Value = isEdit ? (object)model.WorkStatusId!.Value : DBNull.Value },
 				new SqlParameter("@SubmissionId", model.SubmissionId),
 				new SqlParameter("@SALCode", sal),
@@ -142,6 +214,9 @@ namespace NatoHrmsBackend.Controllers
 				new SqlParameter("@StartDate", SqlDbType.Date) { Value = model.StartDate!.Value.Date },
 				new SqlParameter("@EndDate", SqlDbType.Date) { Value = (object?)model.EndDate?.Date ?? DBNull.Value },
 				new SqlParameter("@WorkStatus", status),
+				new SqlParameter("@Asset", EmployeeDetailsController.DbOrNull(asset)),
+				new SqlParameter("@Comments", EmployeeDetailsController.DbOrNull(comments)),
+				new SqlParameter("@Activity", EmployeeDetailsController.DbOrNull(activity)),
 				new SqlParameter("@User", (object?)User.Identity?.Name ?? DBNull.Value));
 
 			return Ok(new { message = isEdit ? "Work status updated." : "Work status added." });
