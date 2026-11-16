@@ -10,7 +10,7 @@
 		public DateTime? StartDate { get; set; }
 		public DateTime? EndDate { get; set; }
 		public string? WorkStatus { get; set; }      // Active / Deactive
-		public string? Asset { get; set; }
+		public List<string>? Assets { get; set; }     // values of the Asset master (several allowed)
 		public string? Comments { get; set; }
 		public List<string>? Activities { get; set; } // values of the Activity master (several allowed)
 	}

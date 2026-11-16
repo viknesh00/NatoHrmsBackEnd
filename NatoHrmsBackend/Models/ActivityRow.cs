@@ -7,6 +7,13 @@
 		public string ActivityName { get; set; }
 	}
 
+	// One value of the Asset master (dropdown)
+	public class AssetRow
+	{
+		public int AssetId { get; set; }
+		public string AssetName { get; set; }
+	}
+
 	public class ActivityRequest
 	{
 		public string? Name { get; set; }

@@ -41,6 +41,7 @@ namespace NatoHrmsBackend.Data
 		public DbSet<WorkStatusRow> WorkStatusRows { get; set; }
 		public DbSet<HiddenColumnRow> HiddenColumnRows { get; set; }
 		public DbSet<ActivityRow> ActivityRows { get; set; }
+		public DbSet<AssetRow> AssetRows { get; set; }
 
 		protected override void OnModelCreating(ModelBuilder modelBuilder)
 		{
@@ -76,6 +77,7 @@ namespace NatoHrmsBackend.Data
 			modelBuilder.Entity<WorkStatusRow>().HasNoKey();
 			modelBuilder.Entity<HiddenColumnRow>().HasNoKey();
 			modelBuilder.Entity<ActivityRow>().HasNoKey();
+			modelBuilder.Entity<AssetRow>().HasNoKey();
 
 
 

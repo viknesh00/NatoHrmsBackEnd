@@ -97,8 +97,9 @@ namespace NatoHrmsBackend.Controllers
 		}
 
 		// POST: api/WorkStatus/Activity   body: { "name": "Onboarding" }   - adds a new value to the master (or returns the existing one)
+		// Admin / Manager only: a Team Lead can only select values that already exist
 		[HttpPost("Activity")]
-		[Authorize(Roles = "Admin,Manager,TeamLead")]
+		[Authorize(Roles = "Admin,Manager")]
 		public async Task<IActionResult> AddActivity([FromBody] ActivityRequest model)
 		{
 			var name = CleanActivity(model?.Name);
@@ -127,6 +128,62 @@ namespace NatoHrmsBackend.Controllers
 			return Ok(new { message = "Activity removed from the list." });
 		}
 
+		// GET: api/WorkStatus/Assets   - values of the Asset master for the dropdown
+		[HttpGet("Assets")]
+		public async Task<IActionResult> Assets()
+		{
+			var rows = await _context.AssetRows
+				.FromSqlRaw("EXEC GetAssets")
+				.AsNoTracking()
+				.ToListAsync();
+			return Ok(rows);
+		}
+
+		// POST: api/WorkStatus/Asset   body: { "name": "Laptop" }   - adds a new value to the master (or returns the existing one). Admin / Manager only.
+		[HttpPost("Asset")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> AddAsset([FromBody] ActivityRequest model)
+		{
+			var name = CleanActivity(model?.Name);
+			if (name == null)
+				return BadRequest(new { message = "Asset is required (maximum 100 characters, no ';')." });
+
+			var rows = await _context.AssetRows
+				.FromSqlRaw("EXEC SaveAsset @p0, @p1", name, (object?)User.Identity?.Name ?? DBNull.Value)
+				.AsNoTracking()
+				.ToListAsync();
+
+			return Ok(rows.FirstOrDefault());
+		}
+
+		// POST: api/WorkStatus/Asset/Delete   body: { "name": "Laptop" }   - takes the value out of the dropdown (soft delete).
+		// Work status records that already use it keep the text. Admin / Manager only.
+		[HttpPost("Asset/Delete")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> DeleteAsset([FromBody] ActivityRequest model)
+		{
+			var name = CleanActivity(model?.Name);
+			if (name == null)
+				return BadRequest(new { message = "Asset is required." });
+
+			await _context.Database.ExecuteSqlRawAsync("EXEC DeleteAsset @p0", name);
+			return Ok(new { message = "Asset removed from the list." });
+		}
+
+		// cleans a multi-select list: trims, drops empty and case-insensitive duplicates; null when a value is invalid
+		private static List<string>? CleanList(IEnumerable<string>? values)
+		{
+			var result = new List<string>();
+			foreach (var raw in values ?? Enumerable.Empty<string>())
+			{
+				if (string.IsNullOrWhiteSpace(raw)) continue;
+				var clean = CleanActivity(raw);
+				if (clean == null) return null;
+				if (!result.Any(n => string.Equals(n, clean, StringComparison.OrdinalIgnoreCase))) result.Add(clean);
+			}
+			return result;
+		}
+
 		// trims, collapses inner spaces, rejects empty / too long / control characters
 		private static string? CleanActivity(string? value)
 		{
@@ -141,12 +198,12 @@ namespace NatoHrmsBackend.Controllers
 		{
 			if (model == null) return BadRequest(new { message = "Invalid request." });
 
-			// Employee: view only. Team Lead: can add. Admin / Manager: can add and modify.
+			// Employee: view only. Team Lead: can add and modify. Admin / Manager: can also delete.
 			var role = User.Claims.FirstOrDefault(c => c.Type == System.Security.Claims.ClaimTypes.Role)?.Value;
 			bool isEdit = model.WorkStatusId.HasValue && model.WorkStatusId.Value > 0;
 			bool isAdminOrManager = role == "Admin" || role == "Manager";
-			if (isEdit ? !isAdminOrManager : !(isAdminOrManager || role == "TeamLead"))
-				return StatusCode(403, new { message = isEdit ? "Only Admin or Manager can modify work status records." : "You are not allowed to add work status records." });
+			if (!(isAdminOrManager || role == "TeamLead"))
+				return StatusCode(403, new { message = "You are not allowed to add or modify work status records." });
 
 			// ---------- validation ----------
 			var errors = new Dictionary<string, string>();
@@ -169,26 +226,42 @@ namespace NatoHrmsBackend.Controllers
 			var status = model.WorkStatus?.Trim();
 			if (status != "Active" && status != "Deactive") errors["workStatus"] = "Work Status must be Active or Deactive.";
 
-			var asset = model.Asset?.Trim();
-			if (!string.IsNullOrEmpty(asset) && (asset.Length > 200 || asset.Any(char.IsControl))) errors["asset"] = "Asset can have up to 200 characters.";
-
 			var comments = model.Comments?.Trim();
 			if (!string.IsNullOrEmpty(comments) && comments.Length > 1000) errors["comments"] = "Comments can have up to 1000 characters.";
 
-			// several activities are stored in one column, separated by "; " (case-insensitive duplicates removed)
-			string? activity = null;
-			var names = new List<string>();
-			foreach (var raw in model.Activities ?? new List<string>())
+			// several assets / activities are stored in one column each, separated by "; "
+			string? asset = null, activity = null;
+			var assetList = CleanList(model.Assets);
+			if (assetList == null) errors["asset"] = "Each asset can have up to 100 characters and cannot contain ';'.";
+			else if (assetList.Count > 0)
 			{
-				if (string.IsNullOrWhiteSpace(raw)) continue;
-				var clean = CleanActivity(raw);
-				if (clean == null) { errors["activity"] = "Each activity can have up to 100 characters and cannot contain ';'."; break; }
-				if (!names.Any(n => string.Equals(n, clean, StringComparison.OrdinalIgnoreCase))) names.Add(clean);
+				asset = string.Join("; ", assetList);
+				if (asset.Length > 500) errors["asset"] = "Too many assets selected (maximum 500 characters in total).";
 			}
-			if (names.Count > 0)
+
+			var activityList = CleanList(model.Activities);
+			if (activityList == null) errors["activity"] = "Each activity can have up to 100 characters and cannot contain ';'.";
+			else if (activityList.Count > 0)
 			{
-				activity = string.Join("; ", names);
+				activity = string.Join("; ", activityList);
 				if (activity.Length > 500) errors["activity"] = "Too many activities selected (maximum 500 characters in total).";
+			}
+
+			// only Admin / Manager can create new Asset / Activity values; a Team Lead picks from the existing list
+			if (errors.Count == 0 && !isAdminOrManager)
+			{
+				if (assetList!.Count > 0)
+				{
+					var known = (await _context.AssetRows.FromSqlRaw("EXEC GetAssets").AsNoTracking().ToListAsync()).Select(a => a.AssetName);
+					if (assetList.Any(a => !known.Contains(a, StringComparer.OrdinalIgnoreCase)))
+						errors["asset"] = "You can only select assets that are already in the list.";
+				}
+				if (activityList!.Count > 0)
+				{
+					var known = (await _context.ActivityRows.FromSqlRaw("EXEC GetActivities").AsNoTracking().ToListAsync()).Select(a => a.ActivityName);
+					if (activityList.Any(a => !known.Contains(a, StringComparer.OrdinalIgnoreCase)))
+						errors["activity"] = "You can only select activities that are already in the list.";
+				}
 			}
 
 			if (errors.Count > 0)

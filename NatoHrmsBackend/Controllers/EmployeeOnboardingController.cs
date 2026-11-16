@@ -431,7 +431,7 @@ namespace NatoHrmsBackend.Controllers
 				("workPmName", "PM Name", x => x.WorkPmName ?? ""),
 				("workStartText", "Work Start Date", x => x.WorkStartDate?.ToString("dd/MM/yyyy") ?? ""),
 				("workEndText", "Work End Date", x => x.WorkEndDate?.ToString("dd/MM/yyyy") ?? ""),
-				("workAsset", "Asset", x => x.WorkAsset ?? ""),
+				("workAsset", "Asset", x => (x.WorkAsset ?? "").Replace("; ", ", ")),
 				("workComments", "Comments", x => x.WorkComments ?? ""),
 				("workActivity", "Activity", x => (x.WorkActivity ?? "").Replace("; ", ", ")),
 				("visaType", "Visa / Work Permit Type", x => x.VisaType ?? ""),
