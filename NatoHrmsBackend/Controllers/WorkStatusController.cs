@@ -211,9 +211,9 @@ namespace NatoHrmsBackend.Controllers
 			if (model.SubmissionId <= 0 || !await _context.EmployeeDetailSubmissions.AnyAsync(s => s.SubmissionId == model.SubmissionId && !s.IsDeleted))
 				errors["submissionId"] = "Please select a valid employee.";
 
-			var sal = model.SALCode?.Trim();
+			var sal = EmployeeDetailsController.NormalizeSal(model.SALCode);      // several codes separated by commas
 			if (string.IsNullOrEmpty(sal)) errors["salCode"] = "SAL Code is required.";
-			else if (!SalRegex.IsMatch(sal)) errors["salCode"] = "SAL Code contains invalid characters.";
+			else if (EmployeeDetailsController.SalError(sal) is string salErr) errors["salCode"] = salErr;
 
 			var pm = model.PMName?.Trim();
 			if (string.IsNullOrEmpty(pm)) errors["pmName"] = "PM Name is required.";

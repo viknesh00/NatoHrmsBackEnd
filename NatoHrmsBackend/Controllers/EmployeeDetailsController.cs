@@ -98,7 +98,7 @@ namespace NatoHrmsBackend.Controllers
 					new SqlParameter("@PlaceOfBirth", model.PlaceOfBirth.Trim()),
 					new SqlParameter("@MobileNumber", model.MobileNumber.Trim()),
 					new SqlParameter("@PassportNo", passportNo),
-					new SqlParameter("@SALCode", EmployeeDetailsController.DbOrNull(model.SALCode)),
+					new SqlParameter("@SALCode", EmployeeDetailsController.DbOrNull(NormalizeSal(model.SALCode))),
 					new SqlParameter("@City", model.City.Trim()),
 					new SqlParameter("@Country", model.Country.Trim()),
 					new SqlParameter("@CurrentAddress", model.CurrentAddress.Trim()),
@@ -156,7 +156,7 @@ namespace NatoHrmsBackend.Controllers
 					{
 						var body = EmailTemplates.EmployeeDetailsSubmittedEmail(
 							id, firstName, lastName, dob.ToString("dd/MM/yyyy"), model.PlaceOfBirth.Trim(),
-							model.MobileNumber.Trim(), passportNo, OrDash(model.SALCode), model.City.Trim(),
+							model.MobileNumber.Trim(), passportNo, OrDash(NormalizeSal(model.SALCode)), model.City.Trim(),
 							model.Country.Trim(), model.CurrentAddress.Trim(), OrDash(model.NConsEmail),
 							OrDash(model.NConsEmailStatus), model.PersonalEmail.Trim(),
 							OrDash(model.VisaType), ParseDmy(model.WorkVisaExpiryDate)?.ToString("dd/MM/yyyy") ?? "-",
@@ -207,7 +207,26 @@ namespace NatoHrmsBackend.Controllers
 		// ---------------------------------------------------------------------
 		private static readonly Regex NameRegex = new(@"^[\p{L}\p{M}][\p{L}\p{M} '.\-]*$", RegexOptions.Compiled);
 		private static readonly Regex PassportRegex = new(@"^[A-Za-z0-9]{6,20}$", RegexOptions.Compiled);
-		private static readonly Regex SalRegex = new(@"^[A-Za-z0-9\-_/ ]{1,50}$", RegexOptions.Compiled);
+		private static readonly Regex SalRegex = new(@"^[A-Za-z0-9\-_/ ]{1,50}$", RegexOptions.Compiled);   // one SAL code
+
+		// An employee can have several SAL codes, separated by commas. Every comma is a separate value.
+		// Returns the codes as "A, B" (trimmed, no empty or repeated codes), null when nothing was given.
+		public static string? NormalizeSal(string? value)
+		{
+			var parts = (value ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)
+				.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+			return parts.Count == 0 ? null : string.Join(", ", parts);
+		}
+
+		// null when valid, otherwise the message
+		public static string? SalError(string? value)
+		{
+			var norm = NormalizeSal(value);
+			if (norm == null) return null;
+			if (norm.Length > 200) return "Too many SAL codes (maximum 200 characters in total).";
+			if (norm.Split(", ").Any(c => !SalRegex.IsMatch(c))) return "SAL Code contains invalid characters.";
+			return null;
+		}
 		private static readonly Regex EmailRegex = new(@"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.Compiled);
 
 		private static bool HasControlChars(string v, bool allowNewLine = false) =>
@@ -257,8 +276,8 @@ namespace NatoHrmsBackend.Controllers
 				e["passportNo"] = "Passport No. must be 6-20 letters or digits.";
 
 			// SAL Code is optional
-			if (!string.IsNullOrWhiteSpace(m.SALCode) && !SalRegex.IsMatch(m.SALCode.Trim()))
-				e["salCode"] = "SAL Code contains invalid characters.";
+			var salErr = SalError(m.SALCode);
+			if (salErr != null) e["salCode"] = salErr;
 
 			Required("city", "City", m.City, 100);
 			Required("country", "Country", m.Country, 100);

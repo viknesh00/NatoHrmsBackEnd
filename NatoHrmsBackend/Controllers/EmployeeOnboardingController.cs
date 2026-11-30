@@ -176,7 +176,7 @@ namespace NatoHrmsBackend.Controllers
 				new SqlParameter("@PlaceOfBirth", model.PlaceOfBirth.Trim()),
 				new SqlParameter("@MobileNumber", model.MobileNumber.Trim()),
 				new SqlParameter("@PassportNo", passportNo),
-				new SqlParameter("@SALCode", EmployeeDetailsController.DbOrNull(model.SALCode)),
+				new SqlParameter("@SALCode", EmployeeDetailsController.DbOrNull(EmployeeDetailsController.NormalizeSal(model.SALCode))),
 				new SqlParameter("@City", model.City.Trim()),
 				new SqlParameter("@Country", model.Country.Trim()),
 				new SqlParameter("@CurrentAddress", model.CurrentAddress.Trim()),
