@@ -348,7 +348,7 @@ namespace NatoHrmsBackend.Controllers
 
 		internal static string? ValidateCertifications(List<CertificationInput>? certifications)
 		{
-			if (certifications == null || certifications.Count == 0) return "At least one certification is required.";
+			if (certifications == null || certifications.Count == 0) return null;
 			if (certifications.Count > 50) return "A maximum of 50 certifications is allowed per employee.";
 			foreach (var item in certifications)
 			{
