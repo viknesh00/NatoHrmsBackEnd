@@ -9,6 +9,12 @@
 		public string PlaceOfBirth { get; set; }
 		public string MobileNumber { get; set; }
 		public string PassportNo { get; set; }
+		public DateTime? PassportIssueDate { get; set; }
+		public DateTime? PassportExpiryDate { get; set; }
+		public string? PassportStatus { get; set; }
+		public string? MaskedPassportNo { get; set; }
+		public int? PassportDaysRemaining { get; set; }
+		public string? PassportDocumentFileName { get; set; }
 		public string? SALCode { get; set; }
 		public string City { get; set; }
 		public string Country { get; set; }

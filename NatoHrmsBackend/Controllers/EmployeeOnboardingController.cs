@@ -28,13 +28,23 @@ namespace NatoHrmsBackend.Controllers
 
 		// GET: api/EmployeeOnboarding/GetAll
 		[HttpGet("GetAll")]
-		public async Task<IActionResult> GetAll()
+		public async Task<IActionResult> GetAll([FromQuery] string? passportNumber = null)
 		{
 			var result = await _context.EmployeeDetailLists
 				.FromSqlRaw("EXEC GetEmployeeDetails")
 				.AsNoTracking()
 				.ToListAsync();
-
+			await EnrichPassportDetailsAsync(result);
+			if (!string.IsNullOrWhiteSpace(passportNumber))
+			{
+				if (!IsHrUser(User)) return Forbid();
+				result = result.Where(r => r.PassportNo.Contains(passportNumber.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+			}
+			foreach (var row in result)
+			{
+				row.PassportNo = IsHrUser(User) ? row.MaskedPassportNo ?? "" : null;
+				if (!IsHrUser(User)) { row.MaskedPassportNo = null; row.PassportIssueDate = null; row.PassportExpiryDate = null; row.PassportStatus = null; row.PassportDaysRemaining = null; row.PassportDocumentFileName = null; }
+			}
 			return Ok(result);
 		}
 
@@ -49,11 +59,15 @@ namespace NatoHrmsBackend.Controllers
 
 			var row = rows.FirstOrDefault();
 			if (row == null) return NotFound(new { message = "Submission not found." });
+			await EnrichPassportDetailsAsync(rows);
+			row = rows[0];
+			if (!IsHrUser(User)) { row.PassportNo = null; row.MaskedPassportNo = null; row.PassportIssueDate = null; row.PassportExpiryDate = null; row.PassportStatus = null; row.PassportDaysRemaining = null; row.PassportDocumentFileName = null; }
 			return Ok(row);
 		}
 
 		// GET: api/EmployeeOnboarding/File/5/PassportCopy  (opens / downloads one attachment)
 		[HttpGet("File/{id}/{fileType}")]
+		[Authorize(Roles = "Admin,Manager")]
 		public async Task<IActionResult> GetFile(int id, string fileType)
 		{
 			if (fileType != "PassportCopy" && fileType != "PassportPhoto")
@@ -83,8 +97,42 @@ namespace NatoHrmsBackend.Controllers
 			return Ok(list.Select(c => new { c.CertificateId, c.SubmissionId, c.FileName, c.ContentType, c.FileSize }));
 		}
 
+		[HttpGet("EmployeeCertifications/{id}")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> GetEmployeeCertifications(int id)
+		{
+			var list = await _context.EmployeeCertifications.FromSqlRaw(@"SELECT CertificationId, SubmissionId, Name, Link, ExpiryDate,
+				DATEDIFF(day, CONVERT(date, SYSDATETIME()), ExpiryDate) AS DaysRemaining,
+				CASE WHEN ExpiryDate < CONVERT(date, SYSDATETIME()) THEN 'Expired'
+				WHEN DATEDIFF(day, CONVERT(date, SYSDATETIME()), ExpiryDate) <= 15 THEN 'Expiring Soon' ELSE 'Valid' END AS Status
+				FROM dbo.EmployeeCertifications WHERE SubmissionId=@p0 ORDER BY ExpiryDate", id)
+				.AsNoTracking().ToListAsync();
+			return Ok(list);
+		}
+
+		[HttpGet("EmployeeCertifications")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> GetAllEmployeeCertifications()
+		{
+			var list = await _context.EmployeeCertifications.FromSqlRaw(@"SELECT c.CertificationId,c.SubmissionId,c.Name,c.Link,c.ExpiryDate,
+				DATEDIFF(day,CONVERT(date,SYSDATETIME()),c.ExpiryDate) AS DaysRemaining,
+				CASE WHEN c.ExpiryDate<CONVERT(date,SYSDATETIME()) THEN 'Expired' WHEN DATEDIFF(day,CONVERT(date,SYSDATETIME()),c.ExpiryDate)<=15 THEN 'Expiring Soon' ELSE 'Valid' END AS Status
+				FROM dbo.EmployeeCertifications c JOIN dbo.EmployeeDetailSubmissions s ON s.SubmissionId=c.SubmissionId WHERE s.IsDeleted=0 ORDER BY c.Name,c.ExpiryDate")
+				.AsNoTracking().ToListAsync();
+			return Ok(list);
+		}
+
+		[HttpGet("PassportDocument/{id}")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> GetPassportDocument(int id)
+		{
+			var file = await _context.EmployeePassportDocuments.FromSqlRaw("SELECT SubmissionId,FileName,ContentType,FileData FROM dbo.EmployeePassportDocuments WHERE SubmissionId=@p0", id).AsNoTracking().FirstOrDefaultAsync();
+			return file == null ? NotFound(new { message = "Passport document not found." }) : File(file.FileData, file.ContentType, file.FileName);
+		}
+
 		// GET: api/EmployeeOnboarding/Certificate/12   (opens / downloads one certificate)
 		[HttpGet("Certificate/{certificateId}")]
+		[Authorize(Roles = "Admin,Manager")]
 		public async Task<IActionResult> GetCertificate(int certificateId)
 		{
 			var list = await _context.EmployeeCertificateResults
@@ -109,8 +157,12 @@ namespace NatoHrmsBackend.Controllers
 				return BadRequest(new { message = "Invalid request." });
 
 			var errors = EmployeeDetailsController.Validate(model, out var dob);
+			var serverToday = await _context.Database.SqlQueryRaw<DateTime>("SELECT CONVERT(date,SYSDATETIME()) AS Value").FirstAsync();
+			EmployeeDetailsController.ValidateExpiryFields(model, errors, serverToday);
 			if (errors.Count > 0)
 				return BadRequest(new { message = errors.First().Value, errors });
+			var certificationError = EmployeeDetailsController.ValidateCertifications(model.EmployeeCertifications);
+			if (certificationError != null) return BadRequest(new { message = certificationError, errors = new Dictionary<string, string> { ["employeeCertifications"] = certificationError } });
 
 			var employeeStatus = model.EmployeeStatus?.Trim();
 			if (!string.IsNullOrEmpty(employeeStatus) && employeeStatus != "Active" && employeeStatus != "Inactive")
@@ -119,6 +171,9 @@ namespace NatoHrmsBackend.Controllers
 			// Files are optional on edit - only validated/replaced when sent
 			var fileErrors = new Dictionary<string, string>();
 			EmployeeDetailsController.UploadedFile passportCopy = null, passportPhoto = null;
+			EmployeeDetailsController.UploadedFile? passportDocument = null;
+			if (model.PassportDocument != null && model.PassportDocument.Length > 0)
+				passportDocument = await EmployeeDetailsController.ReadFileAsync(model.PassportDocument, "Passport document", new[] { ".jpg", ".jpeg", ".png", ".pdf" }, fileErrors, "passportDocument");
 			if (model.PassportCopy != null && model.PassportCopy.Length > 0)
 				passportCopy = await EmployeeDetailsController.ReadFileAsync(model.PassportCopy, "Passport copy", new[] { ".jpg", ".jpeg", ".png", ".pdf" }, fileErrors, "passportCopy");
 			if (model.PassportPhoto != null && model.PassportPhoto.Length > 0)
@@ -209,6 +264,7 @@ namespace NatoHrmsBackend.Controllers
 				@PassportPhotoFileName, @PassportPhotoContentType, @PassportPhotoData",
 				parameters
 			);
+			await EmployeeDetailsController.SavePassportAndCertificationsAsync(_context, model.SubmissionId, model, passportDocument, replaceCertifications: true);
 
 			foreach (var certId in removeIds)
 			{
@@ -284,9 +340,41 @@ namespace NatoHrmsBackend.Controllers
 			return Ok(new { message = "Column settings saved." });
 		}
 
+		private async Task EnrichPassportDetailsAsync(List<EmployeeDetailList> rows)
+		{
+			if (rows.Count == 0) return;
+			var idList = rows.Select(r => r.SubmissionId).Distinct().ToList();
+			var placeholders = string.Join(",", idList.Select((_, index) => $"@p{index}"));
+			var detail = await _context.EmployeePassportDetailsRows.FromSqlRaw($@"SELECT s.SubmissionId, s.PassportIssueDate, s.PassportExpiryDate,
+				d.FileName AS PassportDocumentFileName,
+				CASE WHEN LEN(s.PassportNo)>4 THEN CONCAT('••••',RIGHT(s.PassportNo,4)) ELSE '••••' END AS MaskedPassportNo,
+				CASE WHEN s.PassportExpiryDate IS NULL THEN NULL ELSE DATEDIFF(day,CONVERT(date,SYSDATETIME()),s.PassportExpiryDate) END AS PassportDaysRemaining,
+				CASE WHEN s.PassportExpiryDate IS NULL THEN NULL WHEN s.PassportExpiryDate<CONVERT(date,SYSDATETIME()) THEN 'Expired'
+				WHEN DATEDIFF(day,CONVERT(date,SYSDATETIME()),s.PassportExpiryDate)<=15 THEN 'Expiring Soon' ELSE 'Valid' END AS PassportStatus,
+				s.PassportNo
+				FROM dbo.EmployeeDetailSubmissions s LEFT JOIN dbo.EmployeePassportDocuments d ON d.SubmissionId=s.SubmissionId
+				WHERE s.SubmissionId IN ({placeholders})", idList.Cast<object>().ToArray()).AsNoTracking().ToListAsync();
+			var byId = detail.ToDictionary(d => d.SubmissionId);
+			foreach (var row in rows)
+			{
+				if (!byId.TryGetValue(row.SubmissionId, out var d)) continue;
+				row.PassportIssueDate = d.PassportIssueDate;
+				row.PassportExpiryDate = d.PassportExpiryDate;
+				row.PassportDocumentFileName = d.PassportDocumentFileName;
+				row.MaskedPassportNo = d.MaskedPassportNo;
+				row.PassportDaysRemaining = d.PassportDaysRemaining;
+				row.PassportStatus = d.PassportStatus;
+				row.PassportNo = d.PassportNo ?? "";
+			}
+		}
+
+		private static bool IsHrUser(System.Security.Claims.ClaimsPrincipal user) =>
+			user.IsInRole("Admin") || user.IsInRole("Manager");
+
 		// POST: api/EmployeeOnboarding/Download   { all: true }  or  { ids: [1,2] }
 		// ZIP = Employee_Details.xlsx + one folder per employee holding the passport copy and photo
 		[HttpPost("Download")]
+		[Authorize(Roles = "Admin,Manager")]
 		public async Task<IActionResult> Download([FromBody] EmployeeOnboardingDownloadRequest request)
 		{
 			bool all = request?.All == true;

@@ -43,6 +43,8 @@ namespace NatoHrmsBackend.Controllers
 
 			// ---------- Server-side validation ----------
 			var errors = Validate(model, out var dob);
+			var serverToday = await _context.Database.SqlQueryRaw<DateTime>("SELECT CONVERT(date,SYSDATETIME()) AS Value").FirstAsync();
+			ValidateExpiryFields(model, errors, serverToday);
 			if (errors.Count > 0)
 				return BadRequest(new { message = errors.First().Value, errors });
 
@@ -55,6 +57,9 @@ namespace NatoHrmsBackend.Controllers
 
 			// ---------- Files: both are mandatory ----------
 			var fileErrors = new Dictionary<string, string>();
+			UploadedFile? passportDocument = null;
+			if (model.PassportDocument != null && model.PassportDocument.Length > 0)
+				passportDocument = await ReadFileAsync(model.PassportDocument, "Passport document", new[] { ".jpg", ".jpeg", ".png", ".pdf" }, fileErrors, "passportDocument");
 			var passportCopy = await ReadFileAsync(model.PassportCopy, "Passport copy", new[] { ".jpg", ".jpeg", ".png", ".pdf" }, fileErrors, "passportCopy");
 			var passportPhoto = await ReadFileAsync(model.PassportPhoto, "Passport-size photo", new[] { ".jpg", ".jpeg", ".png", ".pdf" }, fileErrors, "passportPhoto");
 
@@ -74,6 +79,8 @@ namespace NatoHrmsBackend.Controllers
 
 			if (fileErrors.Count > 0)
 				return BadRequest(new { message = fileErrors.First().Value, errors = fileErrors });
+			var certificationError = ValidateCertifications(model.EmployeeCertifications);
+			if (certificationError != null) return BadRequest(new { message = certificationError, errors = new Dictionary<string, string> { ["employeeCertifications"] = certificationError } });
 
 			var firstName = model.FirstName.Trim();
 			var lastName = model.LastName.Trim();
@@ -145,6 +152,7 @@ namespace NatoHrmsBackend.Controllers
 						new SqlParameter("@ContentType", cert.ContentType),
 						new SqlParameter("@FileData", SqlDbType.VarBinary) { Value = cert.Content });
 				}
+				await SavePassportAndCertificationsAsync(_context, id, model, passportDocument, replaceCertifications: true);
 
 				await tx.CommitAsync();
 
@@ -327,6 +335,56 @@ namespace NatoHrmsBackend.Controllers
 
 			return e;
 		}
+
+		internal static void ValidateExpiryFields(EmployeeDetailsRequest model, Dictionary<string, string> errors, DateTime serverToday)
+		{
+			var issue = ParseDmy(model.PassportIssueDate);
+			var expiry = ParseDmy(model.PassportExpiryDate);
+			if (issue == null) errors["passportIssueDate"] = "Passport Issue Date is required and must be a valid DD/MM/YYYY date.";
+			else if (issue.Value.Date > serverToday.Date) errors["passportIssueDate"] = "Passport Issue Date cannot be in the future.";
+			if (expiry == null) errors["passportExpiryDate"] = "Passport Expiry Date is required and must be a valid DD/MM/YYYY date.";
+			else if (issue != null && expiry.Value.Date <= issue.Value.Date) errors["passportExpiryDate"] = "Passport Expiry Date must be after Passport Issue Date.";
+		}
+
+		internal static string? ValidateCertifications(List<CertificationInput>? certifications)
+		{
+			if (certifications == null || certifications.Count == 0) return "At least one certification is required.";
+			if (certifications.Count > 50) return "A maximum of 50 certifications is allowed per employee.";
+			foreach (var item in certifications)
+			{
+				if (string.IsNullOrWhiteSpace(item.Name) || item.Name.Trim().Length > 150) return "Each certification needs a name of up to 150 characters.";
+				if (ParseDmy(item.ExpiryDate) == null) return "Each certification needs a valid expiry date in DD/MM/YYYY format.";
+				if (!string.IsNullOrWhiteSpace(item.Link) && (!Uri.TryCreate(item.Link.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) || item.Link.Trim().Length > 2048))
+					return "Certification links must be valid HTTP or HTTPS URLs up to 2048 characters.";
+			}
+			return null;
+		}
+
+		internal static async Task SavePassportAndCertificationsAsync(ApplicationDbContext context, int submissionId, EmployeeDetailsRequest model, UploadedFile? document, bool replaceCertifications)
+		{
+			await context.Database.ExecuteSqlRawAsync(
+				"UPDATE dbo.EmployeeDetailSubmissions SET PassportIssueDate=@IssueDate, PassportExpiryDate=@ExpiryDate WHERE SubmissionId=@Id",
+				new SqlParameter("@IssueDate", SqlDbType.Date) { Value = ParseDmy(model.PassportIssueDate)!.Value.Date },
+				new SqlParameter("@ExpiryDate", SqlDbType.Date) { Value = ParseDmy(model.PassportExpiryDate)!.Value.Date },
+				new SqlParameter("@Id", submissionId));
+			if (document != null)
+				await context.Database.ExecuteSqlRawAsync(@"MERGE dbo.EmployeePassportDocuments AS t
+				USING (SELECT @Id AS SubmissionId) AS s ON t.SubmissionId=s.SubmissionId
+				WHEN MATCHED THEN UPDATE SET FileName=@Name, ContentType=@Type, FileData=@Data, UpdatedAt=SYSUTCDATETIME()
+				WHEN NOT MATCHED THEN INSERT (SubmissionId,FileName,ContentType,FileData) VALUES (@Id,@Name,@Type,@Data);",
+				new SqlParameter("@Id", submissionId), new SqlParameter("@Name", document.FileName), new SqlParameter("@Type", document.ContentType),
+				new SqlParameter("@Data", SqlDbType.VarBinary, -1) { Value = document.Content });
+			if (replaceCertifications)
+			{
+				await context.Database.ExecuteSqlRawAsync("DELETE FROM dbo.EmployeeCertifications WHERE SubmissionId=@Id", new SqlParameter("@Id", submissionId));
+				foreach (var item in model.EmployeeCertifications ?? new List<CertificationInput>())
+					await context.Database.ExecuteSqlRawAsync("INSERT dbo.EmployeeCertifications (SubmissionId,Name,Link,ExpiryDate) VALUES (@Id,@Name,@Link,@Expiry)",
+						new SqlParameter("@Id", submissionId), new SqlParameter("@Name", item.Name.Trim()), DbParam("@Link", item.Link),
+						new SqlParameter("@Expiry", SqlDbType.Date) { Value = ParseDmy(item.ExpiryDate)!.Value.Date });
+			}
+		}
+
+		private static SqlParameter DbParam(string name, string? value) => new(name, string.IsNullOrWhiteSpace(value) ? DBNull.Value : value.Trim());
 
 		private static bool IsStorageFull(Exception ex)
 		{
