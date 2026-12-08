@@ -38,6 +38,10 @@ namespace NatoHrmsBackend.Data
 		public DbSet<EmployeeDetailList> EmployeeDetailLists { get; set; }
 		public DbSet<EmployeeDetailFile> EmployeeDetailFileResults { get; set; }
 		public DbSet<EmployeeCertificate> EmployeeCertificateResults { get; set; }
+		public DbSet<EmployeeCertification> EmployeeCertifications { get; set; }
+		public DbSet<EmployeeExpiryRow> EmployeeExpiryRows { get; set; }
+		public DbSet<EmployeePassportDetails> EmployeePassportDetailsRows { get; set; }
+		public DbSet<EmployeePassportDocument> EmployeePassportDocuments { get; set; }
 		public DbSet<WorkStatusRow> WorkStatusRows { get; set; }
 		public DbSet<HiddenColumnRow> HiddenColumnRows { get; set; }
 		public DbSet<ActivityRow> ActivityRows { get; set; }
@@ -72,8 +76,18 @@ namespace NatoHrmsBackend.Data
 			modelBuilder.Entity<AssignProjectResponse>().HasNoKey();
 			modelBuilder.Entity<EmployeeDetailSubmission>().HasNoKey();
 			modelBuilder.Entity<EmployeeDetailList>().HasNoKey();
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportIssueDate);
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportExpiryDate);
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportStatus);
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.MaskedPassportNo);
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportDaysRemaining);
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportDocumentFileName);
 			modelBuilder.Entity<EmployeeDetailFile>().HasNoKey();
 			modelBuilder.Entity<EmployeeCertificate>().HasNoKey();
+			modelBuilder.Entity<EmployeeCertification>().HasNoKey();
+			modelBuilder.Entity<EmployeeExpiryRow>().HasNoKey();
+			modelBuilder.Entity<EmployeePassportDetails>().HasNoKey();
+			modelBuilder.Entity<EmployeePassportDocument>().HasNoKey();
 			modelBuilder.Entity<WorkStatusRow>().HasNoKey();
 			modelBuilder.Entity<HiddenColumnRow>().HasNoKey();
 			modelBuilder.Entity<ActivityRow>().HasNoKey();

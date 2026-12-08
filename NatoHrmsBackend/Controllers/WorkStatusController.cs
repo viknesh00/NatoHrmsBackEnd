@@ -38,6 +38,8 @@ namespace NatoHrmsBackend.Controllers
 					.FromSqlRaw("EXEC GetWorkStatus")
 					.AsNoTracking()
 					.ToListAsync();
+			foreach (var row in rows)
+				row.PassportNo = User.IsInRole("Admin") || User.IsInRole("Manager") ? MaskPassport(row.PassportNo) : null;
 
 			return Ok(rows);
 		}
@@ -62,9 +64,14 @@ namespace NatoHrmsBackend.Controllers
 					new SqlParameter("@ToDate", SqlDbType.Date) { Value = (object?)to?.Date ?? DBNull.Value })
 				.AsNoTracking()
 				.ToListAsync();
+			foreach (var row in rows) row.PassportNo = MaskPassport(row.PassportNo);
 
 			return Ok(rows);
 		}
+
+		private static string? MaskPassport(string? value) => string.IsNullOrWhiteSpace(value)
+			? null
+			: "••••" + (value.Length > 4 ? value[^4..] : "");
 
 		// GET: api/WorkStatus/PmList   - people who can be selected as PM (Admin / Manager / Team Lead users)
 		[HttpGet("PmList")]

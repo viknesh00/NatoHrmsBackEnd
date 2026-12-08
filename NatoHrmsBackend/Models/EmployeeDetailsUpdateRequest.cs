@@ -10,5 +10,6 @@
 
 		// New certificates come in through the inherited "Certificates" list; these existing ones are deleted on save
 		public List<int>? RemoveCertificateIds { get; set; }
+		public List<int>? RemoveEmployeeCertificationIds { get; set; }
 	}
 }

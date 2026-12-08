@@ -8,6 +8,10 @@
 		public string PlaceOfBirth { get; set; }
 		public string MobileNumber { get; set; }       // with country code, e.g. +91 98765 43210
 		public string PassportNo { get; set; }
+		public string PassportIssueDate { get; set; } // DD/MM/YYYY
+		public string PassportExpiryDate { get; set; } // DD/MM/YYYY
+		public IFormFile? PassportDocument { get; set; }
+		public List<CertificationInput>? EmployeeCertifications { get; set; }
 		public string? SALCode { get; set; }
 		public string City { get; set; }
 		public string Country { get; set; }
