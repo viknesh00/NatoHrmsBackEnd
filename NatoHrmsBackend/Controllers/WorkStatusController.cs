@@ -274,6 +274,20 @@ namespace NatoHrmsBackend.Controllers
 			if (errors.Count > 0)
 				return BadRequest(new { message = errors.First().Value, errors });
 
+			// Work periods are inclusive. An unknown end date remains open-ended, so
+			// it blocks any later overlapping assignment until management sets an end date.
+			var existingAssignments = await _context.WorkStatusRows.FromSqlRaw("EXEC GetWorkStatus")
+				.AsNoTracking().ToListAsync();
+			var requestedStart = model.StartDate!.Value.Date;
+			var requestedEnd = model.EndDate?.Date ?? DateTime.MaxValue.Date;
+			var conflict = existingAssignments.Any(a => a.SubmissionId == model.SubmissionId
+				&& a.WorkStatus.Equals("Active", StringComparison.OrdinalIgnoreCase)
+				&& a.WorkStatusId != model.WorkStatusId
+				&& a.StartDate.Date <= requestedEnd
+				&& (a.EndDate?.Date ?? DateTime.MaxValue.Date) >= requestedStart);
+			if (conflict)
+				return Conflict(new { message = "This employee already has an active assignment during the requested dates. Choose dates outside that period or update the existing assignment end date." });
+
 			if (isEdit)
 			{
 				var current = await _context.WorkStatusRows

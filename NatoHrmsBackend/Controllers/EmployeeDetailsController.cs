@@ -38,6 +38,9 @@ namespace NatoHrmsBackend.Controllers
 		[RequestSizeLimit(20 * 1024 * 1024)]   // 2 passport files (5 MB each) + certificates (5 MB in total)
 		public async Task<IActionResult> Submit([FromForm] EmployeeDetailsRequest model)
 		{
+			var linkToken = Request.Form["linkToken"].FirstOrDefault();
+			if (string.IsNullOrWhiteSpace(linkToken) || !Guid.TryParse(linkToken, out var parsedLinkToken))
+				return BadRequest(new { message = "A valid onboarding link is required." });
 			if (model == null)
 				return BadRequest(new { message = "Invalid request." });
 
@@ -130,6 +133,13 @@ namespace NatoHrmsBackend.Controllers
 
 				// Details, passport files and certificates are saved together - all or nothing
 				await using var tx = await _context.Database.BeginTransactionAsync();
+
+				// Atomic claim inside the submission transaction: concurrent requests can never
+				// consume the same link or create two employee records.
+				var claimed = await _context.Database.ExecuteSqlRawAsync(@"UPDATE dbo.EmployeeOnboardingLinks WITH (UPDLOCK, ROWLOCK)
+					SET UsedAt = SYSUTCDATETIME() WHERE Token = @p0 AND UsedAt IS NULL AND ExpiresAt > SYSUTCDATETIME()", parsedLinkToken);
+				if (claimed != 1)
+					return Conflict(new { message = "This onboarding link is invalid, expired, or has already been used." });
 
 				await _context.Database.ExecuteSqlRawAsync(
 					@"EXEC InsertEmployeeDetails
