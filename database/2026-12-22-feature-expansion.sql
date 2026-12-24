@@ -6,10 +6,13 @@ BEGIN
     CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeOnboardingLinks_CreatedAt DEFAULT SYSUTCDATETIME(),
     ExpiresAt datetime2(3) NOT NULL,
     UsedAt datetime2(3) NULL,
+    IsDisabled bit NOT NULL CONSTRAINT DF_EmployeeOnboardingLinks_IsDisabled DEFAULT 0,
     CreatedBy nvarchar(256) NOT NULL
   );
   CREATE INDEX IX_EmployeeOnboardingLinks_Expiry ON dbo.EmployeeOnboardingLinks(ExpiresAt) INCLUDE (UsedAt);
 END;
+IF COL_LENGTH('dbo.EmployeeOnboardingLinks','IsDisabled') IS NULL
+  ALTER TABLE dbo.EmployeeOnboardingLinks ADD IsD isabled bit NOT NULL CONSTRAINT DF_EmployeeOnboardingLinks_IsDisabled DEFAULT 0;
 
 IF OBJECT_ID('dbo.SalCodes','U') IS NULL
 CREATE TABLE dbo.SalCodes(
@@ -51,4 +54,6 @@ CREATE TABLE dbo.EmployeeRates(
   Weekend decimal(12,2) NOT NULL CHECK(Weekend>=0), Notes nvarchar(500) NULL,
   CreatedAt datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME(), CreatedBy nvarchar(256) NOT NULL
 );
+IF COL_LENGTH('dbo.EmployeeDetailSubmissions','SiemensGid') IS NULL
+  ALTER TABLE dbo.EmployeeDetailSubmissions ADD SiemensGid nvarchar(100) NULL;
 /* Preserve rates as internal management reference records, independent of public onboarding input. */

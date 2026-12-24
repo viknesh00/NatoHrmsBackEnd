@@ -10,5 +10,6 @@ namespace NatoHrmsBackend.Models
 		public int? PassportDaysRemaining { get; set; }
 		public string? PassportStatus { get; set; }
 		public string? PassportNo { get; set; }
+		public string? SiemensGid { get; set; }
 	}
 }

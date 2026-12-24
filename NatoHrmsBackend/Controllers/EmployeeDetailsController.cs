@@ -46,6 +46,8 @@ namespace NatoHrmsBackend.Controllers
 
 			// ---------- Server-side validation ----------
 			var errors = Validate(model, out var dob);
+			if (!string.IsNullOrWhiteSpace(model.SiemensGid) && (model.SiemensGid.Trim().Length > 100 || model.SiemensGid.Any(char.IsControl)))
+				errors["siemensGid"] = "Siemens GID must be 100 characters or fewer.";
 			var serverToday = await _context.Database.SqlQueryRaw<DateTime>("SELECT CONVERT(date,SYSDATETIME()) AS Value").FirstAsync();
 			ValidateExpiryFields(model, errors, serverToday);
 			if (errors.Count > 0)
@@ -137,7 +139,7 @@ namespace NatoHrmsBackend.Controllers
 				// Atomic claim inside the submission transaction: concurrent requests can never
 				// consume the same link or create two employee records.
 				var claimed = await _context.Database.ExecuteSqlRawAsync(@"UPDATE dbo.EmployeeOnboardingLinks WITH (UPDLOCK, ROWLOCK)
-					SET UsedAt = SYSUTCDATETIME() WHERE Token = @p0 AND UsedAt IS NULL AND ExpiresAt > SYSUTCDATETIME()", parsedLinkToken);
+					SET UsedAt = SYSUTCDATETIME() WHERE Token = @p0 AND UsedAt IS NULL AND IsDisabled=0 AND ExpiresAt > SYSUTCDATETIME()", parsedLinkToken);
 				if (claimed != 1)
 					return Conflict(new { message = "This onboarding link is invalid, expired, or has already been used." });
 
@@ -152,6 +154,8 @@ namespace NatoHrmsBackend.Controllers
 				);
 
 				int id = submissionId.Value is int v ? v : 0;
+				if (!string.IsNullOrWhiteSpace(model.SiemensGid))
+					await _context.Database.ExecuteSqlRawAsync("UPDATE dbo.EmployeeDetailSubmissions SET SiemensGid=@p0 WHERE SubmissionId=@p1", model.SiemensGid.Trim(), id);
 
 				foreach (var cert in certificates)
 				{
