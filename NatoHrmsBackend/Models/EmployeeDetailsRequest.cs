@@ -25,6 +25,7 @@
 		public string? WorkVisaExpiryDate { get; set; }    // DD/MM/YYYY
 		public string? HasSiemensIdCard { get; set; }      // Yes / No
 		public string? SiemensIdReceivedMonth { get; set; } // MM/YYYY (when the answer is Yes)
+		public string? SiemensGid { get; set; }             // Optional internal reference; not collected on public form
 		public string? WhatsAppNumber { get; set; }        // with country code
 
 		public bool ConsentGiven { get; set; }             // "information is shared with my consent" - mandatory on the public form

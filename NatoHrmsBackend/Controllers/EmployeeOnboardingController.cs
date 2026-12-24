@@ -43,7 +43,7 @@ namespace NatoHrmsBackend.Controllers
 			foreach (var row in result)
 			{
 				row.PassportNo = IsHrUser(User) ? row.MaskedPassportNo ?? "" : null;
-				if (!IsHrUser(User)) { row.MaskedPassportNo = null; row.PassportIssueDate = null; row.PassportExpiryDate = null; row.PassportStatus = null; row.PassportDaysRemaining = null; row.PassportDocumentFileName = null; }
+				if (!IsHrUser(User)) { row.MaskedPassportNo = null; row.PassportIssueDate = null; row.PassportExpiryDate = null; row.PassportStatus = null; row.PassportDaysRemaining = null; row.PassportDocumentFileName = null; row.SiemensGid = null; }
 			}
 			return Ok(result);
 		}
@@ -61,7 +61,7 @@ namespace NatoHrmsBackend.Controllers
 			if (row == null) return NotFound(new { message = "Submission not found." });
 			await EnrichPassportDetailsAsync(rows);
 			row = rows[0];
-			if (!IsHrUser(User)) { row.PassportNo = null; row.MaskedPassportNo = null; row.PassportIssueDate = null; row.PassportExpiryDate = null; row.PassportStatus = null; row.PassportDaysRemaining = null; row.PassportDocumentFileName = null; }
+			if (!IsHrUser(User)) { row.PassportNo = null; row.MaskedPassportNo = null; row.PassportIssueDate = null; row.PassportExpiryDate = null; row.PassportStatus = null; row.PassportDaysRemaining = null; row.PassportDocumentFileName = null; row.SiemensGid = null; }
 			return Ok(row);
 		}
 
@@ -157,6 +157,8 @@ namespace NatoHrmsBackend.Controllers
 				return BadRequest(new { message = "Invalid request." });
 
 			var errors = EmployeeDetailsController.Validate(model, out var dob);
+			if (!string.IsNullOrWhiteSpace(model.SiemensGid) && (model.SiemensGid.Trim().Length > 100 || model.SiemensGid.Any(char.IsControl)))
+				errors["siemensGid"] = "Siemens GID must be 100 characters or fewer.";
 			var serverToday = await _context.Database.SqlQueryRaw<DateTime>("SELECT CONVERT(date,SYSDATETIME()) AS Value").FirstAsync();
 			EmployeeDetailsController.ValidateExpiryFields(model, errors, serverToday);
 			if (errors.Count > 0)
@@ -264,6 +266,7 @@ namespace NatoHrmsBackend.Controllers
 				@PassportPhotoFileName, @PassportPhotoContentType, @PassportPhotoData",
 				parameters
 			);
+			await _context.Database.ExecuteSqlRawAsync("UPDATE dbo.EmployeeDetailSubmissions SET SiemensGid=@p0 WHERE SubmissionId=@p1", (object?)model.SiemensGid?.Trim() ?? DBNull.Value, model.SubmissionId);
 			await EmployeeDetailsController.SavePassportAndCertificationsAsync(_context, model.SubmissionId, model, passportDocument, replaceCertifications: true);
 
 			foreach (var certId in removeIds)
@@ -345,7 +348,7 @@ namespace NatoHrmsBackend.Controllers
 			if (rows.Count == 0) return;
 			var idList = rows.Select(r => r.SubmissionId).Distinct().ToList();
 			var placeholders = string.Join(",", idList.Select((_, index) => $"@p{index}"));
-			var detail = await _context.EmployeePassportDetailsRows.FromSqlRaw($@"SELECT s.SubmissionId, s.PassportIssueDate, s.PassportExpiryDate,
+			var detail = await _context.EmployeePassportDetailsRows.FromSqlRaw($@"SELECT s.SubmissionId, s.PassportIssueDate, s.PassportExpiryDate, s.SiemensGid,
 				d.FileName AS PassportDocumentFileName,
 				CASE WHEN LEN(s.PassportNo)>4 THEN CONCAT('••••',RIGHT(s.PassportNo,4)) ELSE '••••' END AS MaskedPassportNo,
 				CASE WHEN s.PassportExpiryDate IS NULL THEN NULL ELSE DATEDIFF(day,CONVERT(date,SYSDATETIME()),s.PassportExpiryDate) END AS PassportDaysRemaining,
@@ -365,6 +368,7 @@ namespace NatoHrmsBackend.Controllers
 				row.PassportDaysRemaining = d.PassportDaysRemaining;
 				row.PassportStatus = d.PassportStatus;
 				row.PassportNo = d.PassportNo ?? "";
+				row.SiemensGid = d.SiemensGid;
 			}
 		}
 

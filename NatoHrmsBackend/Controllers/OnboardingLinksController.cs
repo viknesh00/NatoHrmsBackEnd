@@ -35,7 +35,7 @@ public class OnboardingLinksController : ControllerBase
         for (var i = 0; i < request.Count; i++)
         {
             var token = Guid.NewGuid();
-            await _db.Database.ExecuteSqlRawAsync("INSERT dbo.EmployeeOnboardingLinks(Token, CreatedAt, ExpiresAt, CreatedBy) VALUES (@p0, SYSUTCDATETIME(), @p1, @p2)", token, expires, User.Identity?.Name ?? "unknown");
+            await _db.Database.ExecuteSqlRawAsync("INSERT dbo.EmployeeOnboardingLinks(Token, CreatedAt, ExpiresAt, CreatedBy, IsDisabled) VALUES (@p0, SYSUTCDATETIME(), @p1, @p2, 0)", token, expires, User.Identity?.Name ?? "unknown");
             links.Add(new { token, url = $"{baseUrl.TrimEnd('/')}?token={token:D}", expiresAt = expires, status = "Active" });
         }
         return Ok(links);
@@ -45,7 +45,7 @@ public class OnboardingLinksController : ControllerBase
     public async Task<IActionResult> List()
     {
         var rows = await _db.Database.SqlQueryRaw<LinkRow>(@"SELECT Token, CreatedAt, ExpiresAt, UsedAt,
-            CASE WHEN UsedAt IS NOT NULL THEN 'Used' WHEN ExpiresAt <= SYSUTCDATETIME() THEN 'Expired' ELSE 'Active' END AS Status
+            CASE WHEN UsedAt IS NOT NULL THEN 'Used' WHEN IsDisabled=1 THEN 'Deactivated' WHEN ExpiresAt <= SYSUTCDATETIME() THEN 'Expired' ELSE 'Active' END AS Status
             FROM dbo.EmployeeOnboardingLinks ORDER BY CreatedAt DESC").ToListAsync();
         var baseUrl = ResolvePublicFormUrl();
         return Ok(rows.Select(x => new { x.Token, url = $"{baseUrl}?token={x.Token:D}", x.CreatedAt, x.ExpiresAt, x.UsedAt, x.Status }));
@@ -55,7 +55,7 @@ public class OnboardingLinksController : ControllerBase
     public async Task<IActionResult> Download()
     {
         var rows = await _db.Database.SqlQueryRaw<LinkRow>(@"SELECT Token, CreatedAt, ExpiresAt, UsedAt,
-            CASE WHEN UsedAt IS NOT NULL THEN 'Used' WHEN ExpiresAt <= SYSUTCDATETIME() THEN 'Expired' ELSE 'Active' END AS Status
+            CASE WHEN UsedAt IS NOT NULL THEN 'Used' WHEN IsDisabled=1 THEN 'Deactivated' WHEN ExpiresAt <= SYSUTCDATETIME() THEN 'Expired' ELSE 'Active' END AS Status
             FROM dbo.EmployeeOnboardingLinks ORDER BY CreatedAt DESC").ToListAsync();
         var baseUrl = ResolvePublicFormUrl();
         var csv = new StringBuilder("Token,URL,CreatedAt,ExpiresAt,UsedAt,Status\r\n");
@@ -64,6 +64,22 @@ public class OnboardingLinksController : ControllerBase
     }
 
     public sealed class LinkRow { public Guid Token { get; set; } public DateTime CreatedAt { get; set; } public DateTime ExpiresAt { get; set; } public DateTime? UsedAt { get; set; } public string Status { get; set; } = ""; }
+
+    [HttpPost("{token:guid}/Deactivate")]
+    public async Task<IActionResult> Deactivate(Guid token)
+    {
+        var count = await _db.Database.ExecuteSqlRawAsync("UPDATE dbo.EmployeeOnboardingLinks SET IsDisabled=1 WHERE Token=@p0 AND IsDisabled=0 AND UsedAt IS NULL AND ExpiresAt>SYSUTCDATETIME()", token);
+        return count == 0 ? Conflict(new { message = "Only an active, unused link can be deactivated." }) : Ok(new { message = "Onboarding link deactivated." });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("Validate/{token:guid}")]
+    public async Task<IActionResult> Validate(Guid token)
+    {
+        var valid = await _db.Database.SqlQueryRaw<int>(@"SELECT COUNT(*) AS Value FROM dbo.EmployeeOnboardingLinks
+            WHERE Token=@p0 AND UsedAt IS NULL AND IsDisabled=0 AND ExpiresAt>SYSUTCDATETIME()", token).SingleAsync();
+        return Ok(new { valid = valid == 1 });
+    }
 
     private string ResolvePublicFormUrl()
     {

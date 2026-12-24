@@ -82,6 +82,7 @@ namespace NatoHrmsBackend.Data
 			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.MaskedPassportNo);
 			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportDaysRemaining);
 			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.PassportDocumentFileName);
+			modelBuilder.Entity<EmployeeDetailList>().Ignore(e => e.SiemensGid);
 			modelBuilder.Entity<EmployeeDetailFile>().HasNoKey();
 			modelBuilder.Entity<EmployeeCertificate>().HasNoKey();
 			modelBuilder.Entity<EmployeeCertification>().HasNoKey();
