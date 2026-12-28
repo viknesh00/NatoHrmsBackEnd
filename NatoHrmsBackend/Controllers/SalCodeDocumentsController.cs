@@ -60,8 +60,15 @@ public class SalCodeDocumentsController : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<IActionResult> Delete(int id)
     {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeDocuments WHERE SalCodeId=@p0", id);
+        await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeRequirements WHERE SalCodeId=@p0", id);
+        await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeComments WHERE SalCodeId=@p0", id);
+        await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeNotes WHERE SalCodeId=@p0", id);
         var count = await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodes WHERE SalCodeId=@p0", id);
-        return count == 0 ? NotFound() : NoContent();
+        if (count == 0) return NotFound();
+        await transaction.CommitAsync();
+        return NoContent();
     }
 
     [HttpPost("{id:int}/Notes")]
@@ -112,6 +119,30 @@ public class SalCodeDocumentsController : ControllerBase
     public async Task<IActionResult> DeleteDocument(long documentId)
     {
         var count = await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeDocuments WHERE DocumentId=@p0", documentId);
+        return count == 0 ? NotFound() : NoContent();
+    }
+
+    [HttpDelete("Notes/{noteId:long}")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> DeleteNote(long noteId)
+    {
+        var count = await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeNotes WHERE NoteId=@p0", noteId);
+        return count == 0 ? NotFound() : NoContent();
+    }
+
+    [HttpDelete("Comments/{commentId:long}")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> DeleteComment(long commentId)
+    {
+        var count = await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeComments WHERE CommentId=@p0", commentId);
+        return count == 0 ? NotFound() : NoContent();
+    }
+
+    [HttpDelete("Requirements/{requirementId:long}")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> DeleteRequirement(long requirementId)
+    {
+        var count = await _db.Database.ExecuteSqlRawAsync("DELETE dbo.SalCodeRequirements WHERE RequirementId=@p0", requirementId);
         return count == 0 ? NotFound() : NoContent();
     }
 

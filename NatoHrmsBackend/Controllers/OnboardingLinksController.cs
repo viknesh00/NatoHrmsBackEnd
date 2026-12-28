@@ -72,6 +72,13 @@ public class OnboardingLinksController : ControllerBase
         return count == 0 ? Conflict(new { message = "Only an active, unused link can be deactivated." }) : Ok(new { message = "Onboarding link deactivated." });
     }
 
+    [HttpDelete("{token:guid}")]
+    public async Task<IActionResult> Delete(Guid token)
+    {
+        var count = await _db.Database.ExecuteSqlRawAsync("DELETE FROM dbo.EmployeeOnboardingLinks WHERE Token=@p0", token);
+        return count == 0 ? NotFound(new { message = "Onboarding link not found." }) : NoContent();
+    }
+
     [AllowAnonymous]
     [HttpGet("Validate/{token:guid}")]
     public async Task<IActionResult> Validate(Guid token)
