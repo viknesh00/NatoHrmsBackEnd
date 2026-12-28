@@ -86,6 +86,20 @@ namespace NatoHrmsBackend.Controllers
 		}
 
 		// GET: api/EmployeeOnboarding/Certificates/5   (list of certificates of one submission, no file bytes)
+		[HttpDelete("File/{id}/{fileType}")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> DeleteFile(int id, string fileType)
+		{
+			if (fileType is not ("PassportCopy" or "PassportPhoto"))
+				return BadRequest(new { message = "Invalid file type." });
+
+			var sql = fileType == "PassportCopy"
+				? "UPDATE dbo.EmployeeDetailSubmissions SET PassportCopyFileName=NULL, PassportCopyContentType=NULL, PassportCopyData=NULL WHERE SubmissionId=@p0"
+				: "UPDATE dbo.EmployeeDetailSubmissions SET PassportPhotoFileName=NULL, PassportPhotoContentType=NULL, PassportPhotoData=NULL WHERE SubmissionId=@p0";
+			var count = await _context.Database.ExecuteSqlRawAsync(sql, id);
+			return count == 0 ? NotFound(new { message = "Onboarding record not found." }) : NoContent();
+		}
+
 		[HttpGet("Certificates/{id}")]
 		public async Task<IActionResult> GetCertificates(int id)
 		{
@@ -128,6 +142,14 @@ namespace NatoHrmsBackend.Controllers
 		{
 			var file = await _context.EmployeePassportDocuments.FromSqlRaw("SELECT SubmissionId,FileName,ContentType,FileData FROM dbo.EmployeePassportDocuments WHERE SubmissionId=@p0", id).AsNoTracking().FirstOrDefaultAsync();
 			return file == null ? NotFound(new { message = "Passport document not found." }) : File(file.FileData, file.ContentType, file.FileName);
+		}
+
+		[HttpDelete("PassportDocument/{id}")]
+		[Authorize(Roles = "Admin,Manager")]
+		public async Task<IActionResult> DeletePassportDocument(int id)
+		{
+			var count = await _context.Database.ExecuteSqlRawAsync("DELETE dbo.EmployeePassportDocuments WHERE SubmissionId=@p0", id);
+			return count == 0 ? NotFound(new { message = "Passport document not found." }) : NoContent();
 		}
 
 		// GET: api/EmployeeOnboarding/Certificate/12   (opens / downloads one certificate)
